@@ -213,6 +213,14 @@ def _split_references(text):
     return out
 
 
+def _split_footnote_text(text):
+    """Split multiple marked notes that share one layout block."""
+    if len(re.findall(r"[∗†‡]", text)) + len(re.findall(r"\*\s*[A-Z]", text)) < 2:
+        return [text]
+    parts = [p.strip() for p in re.split(r"(?=[∗†‡])|(?=\*\s*[A-Z])", text) if p.strip()]
+    return parts if len(parts) > 1 and all(len(p) >= 8 for p in parts) else [text]
+
+
 def is_math_heavy(text: str) -> bool:
     t = "".join(ch for ch in text if not ch.isspace())
     if not t:
@@ -571,8 +579,14 @@ def classify_role(block, body_size, page_w, page_h):
     w, h = x1 - x0, y1 - y0
     size = block.get("size", 0.0)
 
-    # page chrome: top/bottom strip, page numbers, watermarks/license lines
-    if y1 < page_h * 0.06 or y0 > page_h * 0.94:
+    # Bibliographic entries at the bottom of a page are content, not page chrome.
+    if REF_MARK_RE.match(text) and len(text) < 900:
+        return "reference"
+    # Page chrome: position alone is insufficient (otherwise the last body line
+    # on a page is discarded). Require a page number/noise signature or small type.
+    if ((y1 < page_h * 0.06 or y0 > page_h * 0.94)
+            and (PAGENO_RE.match(text) or NOISE_RE.search(text)
+                 or (0 < size < body_size * 0.90))):
         return "header_footer"
     if PAGENO_RE.match(text) and (y1 < page_h * 0.12 or y0 > page_h * 0.88):
         return "header_footer"
@@ -776,6 +790,86 @@ def shutil_which(name):
     return shutil.which(name)
 
 
+def _overlap_1d(a0, a1, b0, b1):
+    return max(0.0, min(a1, b1) - max(a0, b0))
+
+
+def merge_equation_fragments(equations):
+    """Merge overlapping numerator/denominator/script fragments of one display.
+
+    The rule is deliberately conservative: a strong vertical *and* horizontal
+    overlap is required, and two separately numbered equations are never merged.
+    Original fragment text and boxes are retained for auditability.
+    """
+    if not equations:
+        return []
+    ordered = sorted(equations, key=lambda e: (e["page"], e["bbox"][1], e["bbox"][0]))
+    merged = []
+    for eq in ordered:
+        if not merged:
+            merged.append(dict(eq, fragments=[{"id": eq["id"], "text": eq.get("unicode", ""),
+                                                "bbox": eq["bbox"]}]))
+            continue
+        prev = merged[-1]
+        a, b = prev["bbox"], eq["bbox"]
+        same_page = prev["page"] == eq["page"]
+        v_overlap = _overlap_1d(a[1], a[3], b[1], b[3])
+        min_h = max(1.0, min(a[3] - a[1], b[3] - b[1]))
+        h_overlap = _overlap_1d(a[0], a[2], b[0], b[2])
+        min_w = max(1.0, min(a[2] - a[0], b[2] - b[0]))
+        numbered_both = prev.get("number") is not None and eq.get("number") is not None
+        can_merge = (same_page and not numbered_both and v_overlap / min_h >= 0.25
+                     and h_overlap / min_w >= 0.20)
+        if can_merge:
+            prev["bbox"] = _union(a, b)
+            prev["unicode"] = (prev.get("unicode", "") + " " + eq.get("unicode", "")).strip()
+            prev["number"] = eq.get("number") or prev.get("number")
+            prev["subsup"] = (prev.get("subsup") or []) + (eq.get("subsup") or [])
+            prev.setdefault("fragments", []).append({"id": eq["id"], "text": eq.get("unicode", ""),
+                                                      "bbox": eq["bbox"]})
+            prev["merge_method"] = "baseline_overlap"
+        else:
+            merged.append(dict(eq, fragments=[{"id": eq["id"], "text": eq.get("unicode", ""),
+                                                "bbox": eq["bbox"]}]))
+    return merged
+
+
+def build_paragraphs(blocks):
+    """Build body paragraphs and join only evidence-backed cross-page continuations."""
+    body = [b for b in blocks if b.get("role") == "body" and b.get("type") in ("text", "ocr")]
+    body.sort(key=lambda b: b.get("order", 0))
+    paragraphs = []
+    for block in body:
+        text = block.get("text", "").strip()
+        if not text:
+            continue
+        if paragraphs:
+            prev = paragraphs[-1]
+            prev_text = prev["text"].rstrip()
+            terminal = prev_text.endswith((".", "。", "!", "?", "！", "？", ";", "；", ":", "："))
+            lowercase_next = bool(re.match(r"^[a-z]", text))
+            cjk_next = _is_cjk(text[:1])
+            hyphenated = prev_text.endswith("-") and lowercase_next
+            adjacent_page = block["page"] == prev["end_page"] + 1
+            if adjacent_page and (hyphenated or (not terminal and (lowercase_next or cjk_next))):
+                if hyphenated:
+                    prev["text"] = prev_text[:-1] + text
+                else:
+                    prev["text"] = _join_lines([{"text": prev_text}, {"text": text}])
+                prev["end_page"] = block["page"]
+                prev["pages"].append(block["page"])
+                prev["bboxes"].append(block["bbox"])
+                prev["block_ids"].append(block["id"])
+                prev["continued"] = True
+                continue
+        paragraphs.append({
+            "id": f"para{len(paragraphs)+1}", "page": block["page"], "end_page": block["page"],
+            "pages": [block["page"]], "bbox": block["bbox"], "bboxes": [block["bbox"]],
+            "block_ids": [block["id"]], "text": text, "continued": False,
+        })
+    return paragraphs
+
+
 # ----------------------------------------------------------------------------
 # Table helpers
 # ----------------------------------------------------------------------------
@@ -811,20 +905,80 @@ def rows_to_html(rows):
 
 
 def compute_col_row_spans(rows):
-    """Heuristic: detect merged cells by empty strings following a value, row-major."""
+    """Flag possible merged cells; empty-cell evidence is explicitly heuristic."""
     spans = []
     if not rows:
         return spans
     ncol = max(len(r) for r in rows)
-    for ri, r in enumerate(rows):
-        ci = 0
-        while ci < len(r):
-            v = (r[ci] or "").strip()
-            if v and ci + 1 < len(r) and not (r[ci + 1] or "").strip() and ci + 1 < ncol:
-                # horizontal merge: value followed by empty cell
-                spans.append({"type": "colspan", "row": ri, "col": ci, "span": 2, "value": v})
-            ci += 1
+    grid = [list(r) + [""] * (ncol - len(r)) for r in rows]
+    for ri, row in enumerate(grid):
+        for ci, cell in enumerate(row):
+            value = (cell or "").strip()
+            if not value:
+                continue
+            horizontal = 0
+            for cj in range(ci + 1, ncol):
+                if (row[cj] or "").strip():
+                    break
+                horizontal += 1
+            if horizontal:
+                spans.append({"type": "colspan", "row": ri, "col": ci,
+                              "span": horizontal + 1, "value": value,
+                              "confidence": "low", "evidence": "following empty cells"})
+            if ri + 1 < len(grid):
+                vertical = 0
+                for rj in range(ri + 1, len(grid)):
+                    if (grid[rj][ci] or "").strip():
+                        break
+                    # A completely empty row is not evidence for a merged cell.
+                    if not any((x or "").strip() for x in grid[rj]):
+                        break
+                    vertical += 1
+                if vertical:
+                    spans.append({"type": "rowspan", "row": ri, "col": ci,
+                                  "span": vertical + 1, "value": value,
+                                  "confidence": "low", "evidence": "empty cells below"})
     return spans
+
+
+def estimate_header_rows(rows):
+    if len(rows) < 3:
+        return 1 if rows else 0
+    first_empty = any(not (c or "").strip() for c in rows[0])
+    second = " ".join((c or "") for c in rows[1])
+    second_is_numeric = bool(second) and len(re.findall(r"\d", second)) >= max(2, len(second) * 0.25)
+    return 2 if first_empty and not second_is_numeric else 1
+
+
+def merge_cross_page_tables(tables):
+    """Merge only explicit continued tables (续表/continued), never by page proximity alone."""
+    if not tables:
+        return []
+    merged = []
+    for table in sorted(tables, key=lambda t: (t["page"], (t.get("bbox") or [0, 0])[1])):
+        caption = table.get("caption") or ""
+        continued = bool(re.search(r"续\s*表|continued|cont(?:inue)?d\.?\b", caption, re.I))
+        if continued and merged:
+            prev = merged[-1]
+            same_columns = len(prev.get("rows", [[]])[0]) == len(table.get("rows", [[]])[0])
+            consecutive = table["page"] <= max(prev.get("pages", [prev["page"]])) + 1
+            if same_columns and consecutive:
+                rows = table.get("rows") or []
+                if rows and prev.get("rows") and rows[0] == prev["rows"][0]:
+                    rows = rows[1:]  # repeated header on continuation page
+                prev["rows"] = prev.get("rows", []) + rows
+                prev["markdown"] = rows_to_markdown(prev["rows"])
+                prev["html"] = rows_to_html(prev["rows"])
+                prev["spans"] = compute_col_row_spans(prev["rows"])
+                prev.setdefault("pages", [prev["page"]]).append(table["page"])
+                prev.setdefault("page_bboxes", {str(prev["page"]): prev.get("bbox")})[str(table["page"])] = table.get("bbox")
+                prev["continued"] = True
+                prev.setdefault("continued_captions", []).append(caption)
+                continue
+        table.setdefault("pages", [table["page"]])
+        table["header_rows"] = estimate_header_rows(table.get("rows") or [])
+        merged.append(table)
+    return merged
 
 
 # ----------------------------------------------------------------------------
@@ -925,9 +1079,12 @@ def parse(path: str, lang: str = "eng", use_ocr: bool = True, logger=print):
                     "subsup": _subsup_hints(b), "confidence": "medium",
                 })
             elif role == "footnote":
-                result["footnotes"].append({
-                    "id": b["id"], "page": b["page"], "bbox": b["bbox"], "text": t,
-                })
+                for note_text in _split_footnote_text(t):
+                    result["footnotes"].append({
+                        "id": f"{b['id']}f{len(result['footnotes'])+1}",
+                        "page": b["page"], "bbox": b["bbox"], "text": note_text,
+                        "block_id": b["id"],
+                    })
             elif role == "reference":
                 result["references"].append({"id": b["id"], "page": b["page"], "bbox": b["bbox"], "text": t})
 
@@ -1073,6 +1230,9 @@ def parse(path: str, lang: str = "eng", use_ocr: bool = True, logger=print):
         if refs:
             result["references"] = refs
 
+    # Merge display-equation fragments before reporting formula counts.
+    result["equations"] = merge_equation_fragments(result["equations"])
+
     # --- tables ---
     for pg in pages:
         for tr in pg.get("tables_raw", []):
@@ -1129,6 +1289,8 @@ def parse(path: str, lang: str = "eng", use_ocr: bool = True, logger=print):
                 table["caption"] = best["text"]
                 table["caption_block_id"] = best["id"]
 
+    result["tables"] = merge_cross_page_tables(result["tables"])
+
     # --- figures (image blocks) + captions ---
     MIN_FIG_AREA = 1500.0  # drop glyph-sized vector/bitmap fragments
     img_blocks = [b for b in result["blocks"]
@@ -1144,13 +1306,17 @@ def parse(path: str, lang: str = "eng", use_ocr: bool = True, logger=print):
         if not placed:
             merged_figs.append({"id": b["id"], "page": b["page"], "bbox": list(b["bbox"]), "caption": None})
     result["figures"] = merged_figs
-    # attach nearest following caption
-    captions = [b for b in result["blocks"] if b["role"] == "caption"]
+    # Attach only genuine figure captions, never a nearby Table/表 caption.
+    captions = [b for b in result["blocks"] if b["role"] == "caption"
+                and re.match(r"^\s*(Fig(ure)?\.?|图)\s*[\dIVX]+", b["text"], re.I)]
     for fig in result["figures"]:
         same_page = [c for c in captions if c["page"] == fig["page"]]
         best = min(same_page, key=lambda c: abs(c["bbox"][1] - fig["bbox"][3]), default=None) if same_page else None
         if best:
-            fig["caption"] = best["text"]
+            distance = abs(best["bbox"][1] - fig["bbox"][3])
+            if distance < 200:
+                fig["caption"] = best["text"]
+                fig["caption_block_id"] = best["id"]
 
     # --- metadata (heuristic, flagged as such) ---
     page1 = [b for b in result["blocks"] if b["page"] == 1 and b["role"] not in ("header_footer",)]
@@ -1294,6 +1460,8 @@ def parse(path: str, lang: str = "eng", use_ocr: bool = True, logger=print):
         keep.append(s)
     result["sections"] = keep
 
+    result["paragraphs"] = build_paragraphs(result["blocks"])
+
     extracted_text = "\n".join(b["text"] for b in result["blocks"]
                                if b["type"] in ("text", "ocr"))
     garbled = extracted_text.count("\ufffd") + len(re.findall(r"\(cid:\d+\)", extracted_text))
@@ -1312,8 +1480,11 @@ def parse(path: str, lang: str = "eng", use_ocr: bool = True, logger=print):
         "pages": len(pages),
         "blocks": len(result["blocks"]),
         "characters": len(extracted_text),
+        "paragraphs": len(result["paragraphs"]),
+        "continued_paragraphs": sum(1 for p in result["paragraphs"] if p.get("continued")),
         "sections": len(result["sections"]),
         "tables": len(result["tables"]),
+        "continued_tables": sum(1 for t in result["tables"] if t.get("continued")),
         "figures": len(result["figures"]),
         "equations": len(result["equations"]),
         "footnotes": len(result["footnotes"]),

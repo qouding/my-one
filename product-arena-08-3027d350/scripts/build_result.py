@@ -48,7 +48,8 @@ def main():
     blocks = parse.get("blocks", [])
     body = [b for b in blocks if b.get("role") == "body" and b.get("type") in ("text", "ocr")]
     body = sorted(body, key=lambda b: (b.get("page", 0), b.get("order", 0)))
-    full_text = "\n\n".join(b["text"] for b in body)
+    paragraphs = parse.get("paragraphs") or body
+    full_text = "\n\n".join(p["text"] for p in paragraphs)
 
     def src(item):
         return {"page": item.get("page"), "bbox": item.get("bbox"), "block_id": item.get("id")}
@@ -89,7 +90,7 @@ def main():
     parsed = {
         "metadata": metadata,
         "full_text": full_text,
-        "paragraphs": body,
+        "paragraphs": paragraphs,
         "sections": parse.get("sections", []),
         "tables": parse.get("tables", []),
         "figures": parse.get("figures", []),

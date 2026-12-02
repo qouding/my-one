@@ -8,7 +8,7 @@
 |-|-|
 | 提得全 | 保留正文、图注、脚注、参考文献；页眉页脚、页码、水印单列；扫描页和乱码不臆补 |
 | 排得对 | 版面列检测与分栏阅读顺序；整栏元素按纵向位置插入；英文跨 span 空格和跨行断词恢复 |
-| 拆得清 | 多级章节、表格 `rows`/Markdown/HTML、公式编号与上下标、参考文献续行合并 |
+| 拆得清 | 多级章节、表格 `rows`/Markdown/HTML、低置信合并单元格标记、显式跨页续表合并、公式碎片合并与编号、跨页段落续接 |
 | 核得回 | 区块、表格、图、公式和参考文献保留 `page`+`bbox`；答案另有 `evidence` 映射并由校验器检查 |
 
 ## 文件结构
@@ -21,6 +21,7 @@ scripts/
   build_result.py      # 生成最终 JSON 信封，答案字段同时顶层展开
   finalize_case.py     # 读取人工/Agent 审核后的答案与证据，组装并验收
   validate_result.py   # 字段、状态、证据和 block_id 的硬校验
+  self_test.py         # 无依赖结构单元测试 + 可选真实 PDF 冒烟测试
 examples/
   example_case.json
   example_result.json
@@ -84,10 +85,11 @@ python3 scripts/parse_pdf.py paper.pdf --out parse.json --lang eng+chi_sim
 
 | 测试材料 | 后端 | 核验结果 |
 |-|-|-|
-| Attention Is All You Need（15 页） | PyMuPDF | 8 位作者、25 个章节、4 张表、3 个图区、52 个公式块、40 条参考文献；含 3.2.1 层级与跨行空格断言 |
+| Attention Is All You Need（15 页） | PyMuPDF | 8 位作者、25 个章节、4 张表、3 个图区、51 个公式块、40 条参考文献；386 个段落，其中 4 个跨页续接；含 3.2.1 层级与跨行空格断言 |
 | 同一论文，强制禁用 PyMuPDF/pdfplumber | pdftotext | 39,749 字符、8 位作者、40 条参考文献；后端降级与完整性断言通过 |
-| A Comprehensive Survey on Graph Neural Networks（22 页双栏） | PyMuPDF | 6 位作者、26 个章节、8 张表、13 个图区、194 个公式块、173 条参考文献 |
-| XeLaTeX 中文双栏夹具 | PyMuPDF | 中文标题/作者/摘要/关键词、1 张表、2 个公式块、2 条参考文献；四个中文契约字段及证据校验通过 |
+| A Comprehensive Survey on Graph Neural Networks（22 页双栏） | PyMuPDF | 6 位作者、26 个章节、8 张表、13 个图区、174 个公式块、173 条参考文献；481 个段落，其中 7 个跨页续接 |
+| XeLaTeX 中文双栏夹具 | PyMuPDF | 中文标题/作者/摘要/关键词、1 张表、1 个公式块、2 条参考文献；中文契约字段及证据校验通过 |
+| 结构单元测试与真实 PDF 冒烟测试 | `self_test.py` | 公式碎片合并、独立编号保护、显式续表合并与重复表头去除、rowspan/colspan 低置信标记、跨页段落和脚注拆分共 7 组断言通过 |
 | 图片型扫描页 | PyMuPDF | 正确标记第 1 页无文字层；本机无 tesseract 时给出高等级不确定性 |
 | AES 加密 PDF | 全部后端 | 0 页、保留真实解密错误，不伪造内容 |
 

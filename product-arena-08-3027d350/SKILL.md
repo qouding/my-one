@@ -47,8 +47,9 @@ python3 "$SKILL_ROOT/scripts/run_case.py" \
 - `metadata`：标题、作者、摘要、关键词、DOI 及来源；
 - `blocks` / `reading_order`：带页码、bbox、角色的文本块；双栏左栏读完再读右栏，跨栏元素按纵向位置插入；
 - `sections`：编号与标题分离的多级章节；
-- `tables`：结构化 `rows`、Markdown、HTML、合并单元格启发及图注；
-- `figures`、`equations`（含编号与上下标提示）、`references`、`footnotes`、`headers_footers`；
+- `paragraphs`：正文段落及有明确证据的跨页续接（保留 `pages/bboxes/block_ids`）；
+- `tables`：结构化 `rows`、Markdown、HTML、低置信 rowspan/colspan 标记、表头行数；仅在题注明确含“续表/continued”时合并跨页续表并去除重复表头；
+- `figures`、`equations`（重叠碎片保守合并、编号与上下标提示，保留 `fragments`）、`references`、`footnotes`、`headers_footers`；
 - `scanned` / `uncertainty` / `stats`：扫描页、OCR 状态、乱码和不可读项。
 
 不要把整份大型 JSON 全读进模型上下文。用 Python 按 `metadata`、`sections`、指定页码或关键词检索相关块。
@@ -61,6 +62,12 @@ python3 "$SKILL_ROOT/scripts/run_case.py" \
 - 双栏是否串栏，标题/图注是否误并入正文；
 - 表格行列、公式编号、参考文献续行是否对应原页；
 - 页眉、页脚、页码是否与正文分离。
+
+可先运行结构自检（不依赖正式案例答案）：
+
+```bash
+python3 "$SKILL_ROOT/scripts/self_test.py" --pdf "<PDF路径>"
+```
 
 发现问题时记录到 `uncertainty`，必要时用渲染页复核具体数值。**不得为了让结果“完整”而改写看不清的原文。**
 
