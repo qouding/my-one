@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Verbatim source evidence with fine-grained locator",
+  "type": "object",
+  "required": ["evidence_id", "source_id", "locator", "quote"],
+  "properties": {
+    "evidence_id": {"type": "string", "pattern": "^E[0-9]{4,}$"},
+    "source_id": {"type": "string"},
+    "locator": {
+      "type": "object",
+      "required": ["physical_page", "kind", "section_path"],
+      "properties": {
+        "physical_page": {"type": "integer", "minimum": 1},
+        "printed_page": {"type": ["string", "integer", "null"]},
+        "kind": {"enum": ["paragraph", "heading", "figure", "table", "equation", "data_field", "appendix", "page", "image"]},
+        "section_path": {"type": "array", "items": {"type": "string"}},
+        "block_id": {"type": ["string", "null"]},
+        "figure_table_equation_label": {"type": ["string", "null"]},
+        "bbox": {"type": ["array", "null"], "items": {"type": "number"}, "minItems": 4, "maxItems": 4}
+      }
+    },
+    "quote": {"type": "string"},
+    "excerpt_context": {"type": "string"},
+    "visual_verified": {"type": "boolean"},
+    "supports": {"type": "string"}
+  },
+  "anyOf": [
+    {"properties": {"quote": {"minLength": 1}}},
+    {"properties": {"visual_verified": {"const": true}}, "required": ["visual_verified"]}
+  ]
+}

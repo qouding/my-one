@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Reusable atomic literature note",
+  "type": "object",
+  "required": ["note_id", "type", "title", "content", "claim_status", "section_path", "evidence_ids"],
+  "properties": {
+    "note_id": {"type": "string", "pattern": "^N[0-9]{4,}$"},
+    "type": {"enum": ["paper_card", "section_summary", "knowledge_point", "task_answer", "limitation", "negative_result", "method_condition", "translation", "verification"]},
+    "title": {"type": "string", "minLength": 1},
+    "content": {"type": ["string", "object"], "minLength": 1},
+    "claim_status": {"enum": ["supported", "inferred", "uncertain", "not_reported", "conflicting"]},
+    "section_path": {"type": "array", "items": {"type": "string"}},
+    "evidence_ids": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "aliases": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "tags": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "canonical_key": {"type": "string"},
+    "search_scope": {"type": "string"},
+    "uncertainty_ids": {"type": "array", "items": {"type": "string"}},
+    "human_review_required": {"type": "boolean"}
+  }
+}
