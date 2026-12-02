@@ -1,0 +1,38 @@
+{
+  "_note": "示意输出，仅演示接口；字段值与坐标取自本地 Attention 解析回归，不代表正式评测结果。",
+  "case_id": "example-case-001",
+  "status": "success",
+  "status_reason": "示例字段均有原文证据",
+  "output_contract": {
+    "论文标题": "Attention Is All You Need",
+    "核心方法": "Transformer：基于多头自注意力与位置编码，不使用循环或卷积进行序列转导",
+    "参考文献总数": 40
+  },
+  "论文标题": "Attention Is All You Need",
+  "核心方法": "Transformer：基于多头自注意力与位置编码，不使用循环或卷积进行序列转导",
+  "参考文献总数": 40,
+  "evidence": {
+    "论文标题": {"page": 1, "bbox": [211.488, 148.830, 399.893, 166.045], "block_id": "p1b2"},
+    "核心方法": {"page": 1, "bbox": [143.557, 413.334, 469.787, 576.099], "block_id": "p1b15"},
+    "参考文献总数": {"page": 10, "bbox": [108.0, 596.353, 163.544, 608.308], "block_id": "p10b11"}
+  },
+  "result": {
+    "metadata": {"title": "Attention Is All You Need"},
+    "full_text": "……完整正文略，正式结果不得省略……",
+    "paragraphs": [],
+    "sections": [],
+    "tables": [],
+    "figures": [],
+    "equations": [],
+    "references": [],
+    "footnotes": [],
+    "headers_footers": [],
+    "stats": {"pages": 15, "sections": 25, "tables": 4, "references": 40}
+  },
+  "sources": [
+    {"item": "title", "page": 1, "bbox": [211.488, 148.830, 399.893, 166.045], "block_id": "p1b2"},
+    {"item": "References", "page": 10, "bbox": [108.0, 596.353, 163.544, 608.308], "block_id": "p10b11"}
+  ],
+  "uncertainty": [],
+  "change_log": [{"time": "2026-11-28T00:00:00Z", "action": "示例组装", "reason": "演示接口，不是正式案例"}]
+}

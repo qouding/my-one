@@ -1,0 +1,13 @@
+{
+  "_note": "示例输入，仅演示接口结构，不是正式测试案例。",
+  "case_id": "example-case-001",
+  "material": "paper.pdf",
+  "task": {
+    "type": "reading_qa",
+    "output_contract": [
+      "论文标题",
+      "核心方法",
+      "参考文献总数"
+    ]
+  }
+}

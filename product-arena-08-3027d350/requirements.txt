@@ -1,0 +1,3 @@
+# Optional-but-recommended backends; the parser degrades to pdftotext if absent.
+pymupdf>=1.23.0
+pdfplumber>=0.10.0
